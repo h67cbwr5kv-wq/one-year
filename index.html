@@ -1829,6 +1829,66 @@ $('importBackup').onclick=chooseBackup;
 $('lockNow').onclick=lock;
 }
 
+/* DAILY GARDEN DOTS */
+
+function updateGardenDots(){
+  const today = now();
+
+  function fillDots(grid, y){
+    if(!grid) return;
+
+    Array.from(grid.children).forEach((cell,i)=>{
+      const day = new Date(y,0,i+1);
+
+      cell.querySelector('.dailyDot')?.remove();
+
+      if(day <= today && !records[key(day)]?.strokes?.length){
+        const dot = document.createElement('i');
+        dot.className = 'dailyDot';
+        dot.style.cssText = `
+          display:block;
+          width:3px;
+          height:3px;
+          border-radius:50%;
+          background:var(--ink);
+          opacity:.65;
+          margin:auto;
+        `;
+        cell.style.display = 'grid';
+        cell.style.placeItems = 'center';
+        cell.appendChild(dot);
+      }
+    });
+  }
+
+  fillDots($('garden'),year);
+
+  document.querySelectorAll('.yearcard').forEach(card=>{
+    fillDots(
+      card.querySelector('.yearpreview'),
+      Number(card.dataset.y)
+    );
+  });
+}
+
+const originalRender = render;
+render = function(){
+  originalRender();
+  updateGardenDots();
+};
+
+const originalYears = years;
+years = function(){
+  originalYears();
+  updateGardenDots();
+};
+
+setInterval(updateGardenDots,30000);
+
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden) updateGardenDots();
+});
+
 </script>
 </body>
 </html>
