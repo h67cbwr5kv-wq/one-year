@@ -1888,7 +1888,882 @@ setInterval(updateGardenDots,30000);
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden) updateGardenDots();
 });
+/* COLORS AND APPEARANCE */
 
+const colorPalette = [
+  '#b3a5fa',
+  '#eaa1b7',
+  '#e8a47e',
+  '#e8d68b',
+  '#91b99a',
+  '#8eb9e0',
+  '#f6f2e8'
+];
+
+const appearanceThemes = {
+  Lavender: {
+    night: ['#070319','#b3a5fa'],
+    day: ['#f6f2e8','#48443c']
+  },
+  Rose: {
+    night: ['#25151e','#eaa1b7'],
+    day: ['#fff0f3','#a85d79']
+  },
+  Sage: {
+    night: ['#15231d','#a5c5a5'],
+    day: ['#edf2e8','#56775c']
+  },
+  Ocean: {
+    night: ['#101f30','#8eb9e0'],
+    day: ['#edf5fa','#426d96']
+  },
+  Coffee: {
+    night: ['#292019','#d9b795'],
+    day: ['#f4e9dc','#8d694a']
+  },
+  Midnight: {
+    night: ['#101014','#dedee5'],
+    day: ['#f5f5f5','#33333b']
+  }
+};
+
+const appearanceKey = 'one-year-appearance';
+
+function validColor(c){
+  return typeof c === 'string' &&
+    /^#[0-9a-f]{6}$/i.test(c);
+}
+
+function cleanAppearance(a){
+  const result = {
+    preset: 'Lavender',
+    mode: 'auto',
+    custom: {}
+  };
+
+  if(!a || typeof a !== 'object')
+    return result;
+
+  if(Object.hasOwn(appearanceThemes,a.preset))
+    result.preset = a.preset;
+
+  if(['auto','day','night'].includes(a.mode))
+    result.mode = a.mode;
+
+  for(const period of ['day','night']){
+    const c = a.custom?.[period];
+
+    if(Array.isArray(c) &&
+       validColor(c[0]) &&
+       validColor(c[1])){
+      result.custom[period] = [c[0],c[1]];
+    }
+  }
+
+  return result;
+}
+
+let appearance = cleanAppearance(null);
+
+try{
+  appearance = cleanAppearance(
+    JSON.parse(localStorage.getItem(appearanceKey))
+  );
+}catch{}
+
+function currentPeriod(){
+  if(appearance.mode !== 'auto')
+    return appearance.mode;
+
+  const h = new Date().getHours();
+
+  return h >= 6 && h < 20
+    ? 'day' : 'night';
+}
+
+function mixColors(a,b,t){
+  const x = a.slice(1).match(/../g)
+    .map(v=>parseInt(v,16));
+
+  const y = b.slice(1).match(/../g)
+    .map(v=>parseInt(v,16));
+
+  return '#' + x.map((v,i)=>
+    Math.round(v+(y[i]-v)*t)
+    .toString(16).padStart(2,'0')
+  ).join('');
+}
+
+function applyAppearance(){
+  const period = currentPeriod();
+
+  const colors =
+    appearance.custom[period] ||
+    appearanceThemes[appearance.preset][period];
+
+  const [bg,ink] = colors;
+
+  document.body.classList.toggle(
+    'day',period === 'day'
+  );
+
+  const style = document.body.style;
+
+  style.setProperty('--bg',bg);
+  style.setProperty('--ink',ink);
+
+  style.setProperty(
+    '--panel',mixColors(bg,ink,.06)
+  );
+
+  style.setProperty(
+    '--nav',mixColors(bg,ink,.10)
+  );
+}
+
+function saveAppearance(){
+  try{
+    localStorage.setItem(
+      appearanceKey,
+      JSON.stringify(appearance)
+    );
+  }catch{
+    alert('Unable to save appearance');
+  }
+
+  applyAppearance();
+}
+
+theme = applyAppearance;
+
+applyAppearance();
+
+setInterval(applyAppearance,30000);
+
+document.addEventListener(
+  'visibilitychange',()=>{
+    if(!document.hidden)
+      applyAppearance();
+  }
+);
+
+/* COLORED FLOWERS */
+
+const baseFlower = flower;
+
+flower = function(strokes,w='100%'){
+  let html = baseFlower(strokes,w);
+
+  if(!html) return html;
+
+  const record = Object.values(records)
+    .find(r=>r.strokes === strokes);
+
+  if(validColor(record?.color)){
+    html = html.replace(
+      '<svg',
+      '<svg style="color:'+record.color+'"'
+    );
+  }
+
+  return html;
+};
+
+/* DRAWING COLOR PICKER */
+
+const baseDraw = draw;
+
+let pendingDrawingColor = null;
+
+draw = function(v,strokes){
+  const drawingKey = key(date);
+
+  let selectedColor =
+    records[drawingKey]?.color;
+
+  if(!validColor(selectedColor))
+    selectedColor = '#b3a5fa';
+
+  baseDraw(v,strokes);
+
+  const canvas = $('canvas');
+  const ctx = canvas.getContext('2d');
+
+  const palette = document.createElement('div');
+
+  palette.style.cssText = `
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:7px;
+    margin:20px auto;
+    max-width:350px;
+  `;
+
+  canvas.after(palette);
+
+  const buttons = [];
+
+  function repaintColor(){
+    const image = ctx.getImageData(
+      0,0,canvas.width,canvas.height
+    );
+
+    const rgb = selectedColor.slice(1)
+      .match(/../g)
+      .map(x=>parseInt(x,16));
+
+    for(let i=0;i<image.data.length;i+=4){
+      if(image.data[i+3]){
+        image.data[i] = rgb[0];
+        image.data[i+1] = rgb[1];
+        image.data[i+2] = rgb[2];
+      }
+    }
+
+    ctx.putImageData(image,0,0);
+  }
+
+  function selectColor(c){
+    if(!validColor(c)) return;
+
+    selectedColor = c;
+
+    buttons.forEach(b=>{
+      b.style.outline =
+        b.dataset.color === c
+        ? '2px solid var(--ink)'
+        : 'none';
+    });
+
+    customPicker.value = c;
+
+    repaintColor();
+  }
+
+  colorPalette.forEach(c=>{
+    const b = document.createElement('button');
+
+    b.dataset.color = c;
+
+    b.setAttribute('aria-label',c);
+
+    b.style.cssText = `
+      width:26px;
+      height:26px;
+      padding:0;
+      border-radius:50%;
+      background:${c};
+      border:1px solid #9995;
+      outline-offset:3px;
+    `;
+
+    b.onclick = ()=>selectColor(c);
+
+    buttons.push(b);
+    palette.append(b);
+  });
+
+  const customPicker =
+    document.createElement('input');
+
+  customPicker.type = 'color';
+  customPicker.value = selectedColor;
+
+  customPicker.setAttribute(
+    'aria-label','Custom drawing color'
+  );
+
+  customPicker.style.cssText = `
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    opacity:0;
+    padding:0;
+    cursor:pointer;
+  `;
+
+  const rainbow =
+    document.createElement('label');
+
+  rainbow.style.cssText = `
+    position:relative;
+    display:block;
+    width:28px;
+    height:28px;
+    border-radius:50%;
+    overflow:hidden;
+    background:conic-gradient(
+      red,yellow,lime,cyan,blue,magenta,red
+    );
+  `;
+
+  rainbow.append(customPicker);
+  palette.append(rainbow);
+
+  customPicker.oninput = ()=>{
+    selectColor(customPicker.value);
+  };
+
+  customPicker.onchange = ()=>{
+    selectColor(customPicker.value);
+  };
+
+  const originalStroke = ctx.stroke.bind(ctx);
+
+  ctx.stroke = function(...args){
+    ctx.strokeStyle = selectedColor;
+    return originalStroke(...args);
+  };
+
+  selectColor(selectedColor);
+
+  const saveButton = $('save');
+  const originalSave = saveButton.onclick;
+
+  saveButton.onclick = async function(){
+    if(saveButton.disabled) return;
+
+    pendingDrawingColor = {
+      key:drawingKey,
+      color:selectedColor
+    };
+
+    try{
+      await originalSave.call(this);
+    }finally{
+      pendingDrawingColor = null;
+    }
+  };
+};
+
+/* SAVE DRAWING COLOR */
+
+const basePut = put;
+
+put = function(k,v){
+  if(
+    pendingDrawingColor &&
+    pendingDrawingColor.key === k &&
+    v?.strokes &&
+    validColor(pendingDrawingColor.color)
+  ){
+    v.color = pendingDrawingColor.color;
+  }
+
+  return basePut(k,v);
+};
+
+/* APPEARANCE SETTINGS */
+
+const baseSettings = settings;
+
+settings = function(){
+  baseSettings();
+
+  if(!secret) return;
+
+  const panel =
+    main.querySelector('.settingsPanel');
+
+  if(!panel) return;
+
+  const button = document.createElement('button');
+
+  button.innerHTML = `
+    Appearance
+    <p class="muted">
+      Themes, background and colors
+    </p>
+  `;
+
+  button.onclick = appearanceScreen;
+
+  panel.prepend(
+    button,
+    document.createElement('hr')
+  );
+};
+
+function appearanceScreen(){
+  if(!secret) return;
+
+  nav.style.display = 'none';
+
+  let editingPeriod = currentPeriod();
+
+  main.innerHTML = `
+    <div class="settings">
+
+      <button id="appearanceBack"
+        style="font-size:24px">
+        &#8249;
+      </button>
+
+      <div style="
+        text-align:center;
+        font:26px 'Chalkboard SE',cursive;
+        margin:20px 0 30px">
+        Appearance
+      </div>
+
+      <div class="settingsPanel">
+
+        <div>Theme</div>
+
+        <div id="themeChoices" style="
+          display:grid;
+          grid-template-columns:repeat(2,1fr);
+          gap:12px;
+          margin:18px 0">
+        </div>
+
+        <hr>
+
+        <div>Display mode</div>
+
+        <select id="displayMode" style="
+          width:100%;
+          background:var(--nav);
+          color:var(--ink);
+          border:1px solid #9994;
+          border-radius:10px;
+          padding:12px;
+          margin:15px 0">
+
+          <option value="auto">
+            Automatic
+          </option>
+
+          <option value="day">
+            Always light
+          </option>
+
+          <option value="night">
+            Always dark
+          </option>
+
+        </select>
+
+        <hr>
+
+        <div>Custom colors</div>
+
+        <select id="editingPeriod" style="
+          width:100%;
+          background:var(--nav);
+          color:var(--ink);
+          border:1px solid #9994;
+          border-radius:10px;
+          padding:12px;
+          margin:15px 0">
+
+          <option value="day">
+            Day colors
+          </option>
+
+          <option value="night">
+            Night colors
+          </option>
+
+        </select>
+
+        <label style="
+          display:flex;
+          align-items:center;
+          justify-content:space-between;
+          padding:15px 0">
+
+          Background
+
+          <input type="color" id="customBg">
+
+        </label>
+
+        <label style="
+          display:flex;
+          align-items:center;
+          justify-content:space-between;
+          padding:15px 0">
+
+          Text & icons
+
+          <input type="color" id="customInk">
+
+        </label>
+
+        <hr>
+
+        <button id="resetColors">
+          Reset custom colors
+        </button>
+
+        <p class="muted">
+          Your drawing colors will not change.
+          Choose contrasting colors for readability.
+        </p>
+
+      </div>
+
+    </div>
+  `;
+
+  $('appearanceBack').onclick = settings;
+
+  function refreshChoices(){
+    $('themeChoices').replaceChildren();
+
+    Object.entries(appearanceThemes)
+    .forEach(([name,t])=>{
+      const b = document.createElement('button');
+
+      b.style.cssText = `
+        padding:10px;
+        border:1px solid #9995;
+        border-radius:12px;
+        text-align:center;
+        ${appearance.preset === name
+          ? 'outline:2px solid var(--ink);'
+          : ''}
+      `;
+
+      b.innerHTML = `
+        <div style="
+          display:flex;
+          height:45px;
+          overflow:hidden;
+          border-radius:8px;
+          margin-bottom:8px">
+
+          <div style="
+            width:50%;
+            background:${t.night[0]};
+            color:${t.night[1]};
+            display:grid;
+            place-items:center;
+            font-size:23px">
+            &#10047;
+          </div>
+
+          <div style="
+            width:50%;
+            background:${t.day[0]};
+            color:${t.day[1]};
+            display:grid;
+            place-items:center;
+            font-size:23px">
+            &#10047;
+          </div>
+
+        </div>
+
+        ${name}
+      `;
+
+      b.onclick = ()=>{
+        appearance.preset = name;
+        appearance.custom = {};
+
+        saveAppearance();
+        refreshChoices();
+        refreshPickers();
+      };
+
+      $('themeChoices').append(b);
+    });
+  }
+
+  function refreshPickers(){
+    const colors =
+      appearance.custom[editingPeriod] ||
+      appearanceThemes[
+        appearance.preset
+      ][editingPeriod];
+
+    $('customBg').value = colors[0];
+    $('customInk').value = colors[1];
+  }
+
+  $('displayMode').value = appearance.mode;
+
+  $('displayMode').onchange = ()=>{
+    appearance.mode = $('displayMode').value;
+    saveAppearance();
+  };
+
+  $('editingPeriod').value = editingPeriod;
+
+  $('editingPeriod').onchange = ()=>{
+    editingPeriod = $('editingPeriod').value;
+    refreshPickers();
+  };
+
+  function updateCustom(){
+    appearance.custom[editingPeriod] = [
+      $('customBg').value,
+      $('customInk').value
+    ];
+
+    saveAppearance();
+  }
+
+  $('customBg').oninput = updateCustom;
+  $('customInk').oninput = updateCustom;
+
+  $('customBg').onchange = updateCustom;
+  $('customInk').onchange = updateCustom;
+
+  $('resetColors').onclick = ()=>{
+    appearance.custom = {};
+    saveAppearance();
+    refreshPickers();
+  };
+
+  refreshChoices();
+  refreshPickers();
+}
+
+/* BACKUP WITH COLORS AND APPEARANCE */
+
+exportBackup = async function(){
+  if(!secret || !config) return;
+
+  try{
+    const backup = {
+      app:'One Year',
+      version:2,
+      created:new Date().toISOString(),
+
+      appearance:cleanAppearance(appearance),
+
+      config:{
+        salt:toBase64(config.salt),
+        recovery:packEncrypted(config.recovery)
+      },
+
+      records:Object.entries(records)
+        .map(([date,r])=>({
+          date,
+          strokes:r.strokes,
+          color:validColor(r.color)
+            ? r.color : null,
+          encrypted:packEncrypted(r.encrypted)
+        }))
+    };
+
+    const blob = new Blob(
+      [JSON.stringify(backup)],
+      {type:'application/json'}
+    );
+
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+
+    link.href = url;
+
+    link.download =
+      'OneYear-backup-' +
+      new Date().toISOString().slice(0,10) +
+      '.json';
+
+    document.body.append(link);
+
+    link.click();
+    link.remove();
+
+    setTimeout(()=>{
+      URL.revokeObjectURL(url);
+    },60000);
+
+    if(secret && tab === 1){
+      main.innerHTML = `
+        <div class="lock">
+
+          ${icon('lock',40)}
+
+          <div>Backup exported</div>
+
+          <p class="muted">
+            Save the file in iCloud Drive.
+            Confirm after checking that
+            the file has been saved.
+          </p>
+
+          <button class="action" id="saved">
+            I saved my backup
+          </button>
+
+          <button id="back">Back</button>
+
+        </div>
+      `;
+
+      $('saved').onclick = ()=>{
+        localStorage.setItem(
+          BACKUP_DATE,String(Date.now())
+        );
+
+        settings();
+      };
+
+      $('back').onclick = settings;
+    }
+
+  }catch{
+    alert('Unable to create backup');
+  }
+};
+
+/* RESTORE BACKUP WITH COLORS */
+
+restoreBackup = async function(f,p,e){
+  const data = JSON.parse(await f.text());
+
+  if(
+    data.app !== 'One Year' ||
+    data.version !== 2 ||
+    !Array.isArray(data.records)
+  ){
+    throw Error('Invalid backup');
+  }
+
+  const restoredConfig = {
+    salt:fromBase64(data.config.salt),
+    prfSalt:random(32),
+    recovery:unpackEncrypted(
+      data.config.recovery
+    )
+  };
+
+  if(restoredConfig.salt.length !== 16)
+    throw Error('Invalid backup');
+
+  const raw = await open(
+    await password(p,restoredConfig.salt),
+    restoredConfig.recovery,
+    'recovery-v1'
+  );
+
+  if(raw.byteLength !== 32)
+    throw Error('Invalid key');
+
+  const restoredKey = await aes(raw);
+
+  new Uint8Array(raw).fill(0);
+
+  const restoredRecords = Object.create(null);
+
+  for(const r of data.records){
+
+    if(
+      !validDate(r.date) ||
+      !validStrokes(r.strokes) ||
+      restoredRecords[r.date]
+    ){
+      throw Error('Invalid memory');
+    }
+
+    const encrypted =
+      unpackEncrypted(r.encrypted);
+
+    const decoded = JSON.parse(
+      dec.decode(
+        await open(
+          restoredKey,encrypted,r.date
+        )
+      )
+    );
+
+    if(
+      typeof decoded.text !== 'string' ||
+      !Array.isArray(decoded.photos) ||
+      !decoded.photos.every(s=>
+        typeof s === 'string' &&
+        s.startsWith('data:image/')
+      ) ||
+      !(
+        decoded.audio === null ||
+        (
+          typeof decoded.audio === 'string' &&
+          decoded.audio.startsWith('data:audio/')
+        )
+      )
+    ){
+      throw Error('Invalid content');
+    }
+
+    restoredRecords[r.date] = {
+      strokes:r.strokes,
+      encrypted,
+      color:validColor(r.color)
+        ? r.color : null
+    };
+  }
+
+  if(e !== epoch || tab !== 1) return;
+
+  if(Object.keys(records).length){
+    if(!confirm(
+      'This replaces all current memories. ' +
+      'Create a backup first. Continue?'
+    )){
+      render();
+      return;
+    }
+  }
+
+  if(e !== epoch) return;
+
+  await new Promise((resolve,reject)=>{
+    const tx = db.transaction(
+      'vault','readwrite'
+    );
+
+    const store = tx.objectStore('vault');
+
+    tx.oncomplete = resolve;
+
+    tx.onerror = tx.onabort = ()=>{
+      reject(tx.error);
+    };
+
+    store.clear();
+
+    store.put(restoredConfig,'config');
+
+    Object.entries(restoredRecords)
+      .forEach(([k,v])=>store.put(v,k));
+  });
+
+  config = restoredConfig;
+  records = restoredRecords;
+
+  if(data.appearance){
+    appearance = cleanAppearance(
+      data.appearance
+    );
+
+    saveAppearance();
+  }
+
+  localStorage.removeItem(BACKUP_DATE);
+
+  lock();
+
+  tab = 1;
+
+  render();
+
+  alert(
+    'Backup restored. Unlock with your ' +
+    'recovery password and set up Face ID again.'
+  );
+};
+
+/* END COLORS AND APPEARANCE */
 </script>
 </body>
 </html>
